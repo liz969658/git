@@ -6,3 +6,7 @@ certs/
 # 采集到的收益数据与本地缓存（私密数据，不进公开仓库）
 data/
 *.revenue.json
+
+# Node 依赖
+node_modules/
+app/node_modules/

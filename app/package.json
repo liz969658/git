@@ -1,0 +1,22 @@
+{
+  "name": "qishui-revenue-console",
+  "version": "1.0.0",
+  "private": true,
+  "description": "汽水音乐收益数据池 · 本地控制台（采集 / 入库 / 看板 / 定时任务）",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs --open",
+    "start:noopen": "node server.mjs",
+    "test": "node tests/smoke.mjs",
+    "test:advanced": "node tests/advanced.mjs",
+    "test:ui": "node tests/ui-e2e.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "mysql2": "^3.27.0",
+    "pg": "^8.23.1"
+  }
+}
