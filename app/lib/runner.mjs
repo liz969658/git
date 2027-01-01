@@ -143,10 +143,19 @@ export function collect(config) {
         }
         return finish({ ok: true, exitCode: code, output, summary: buildSummary(data) });
       }
-      const hint = code === 1
-        ? '请确认工作台已登录你的音乐人账号、浏览器会话可用；或查看下方输出日志'
-        : `Python 退出码 ${code}`;
-      return finish({ ok: false, exitCode: code, error: `采集失败：${hint}`, output });
+      // 读取失败详情（dump_cache.py 失败时写入 <out>.last_failure.json）
+      const failed = readCacheFile(outFile + '.last_failure.json');
+      const errs = failed && Array.isArray(failed.errors) ? failed.errors : [];
+      const loginErr = errs.find((e) => /login|登录/i.test(String(e)));
+      let error;
+      if (loginErr) {
+        error = `采集失败：登录态已失效（${loginErr}）。请在 Edge 登录窗口重新扫码登录（运行 app\\scripts\\open_login.ps1），然后重试`;
+      } else if (code === 1) {
+        error = '采集失败：请确认工作台已登录你的音乐人账号、浏览器会话可用；或查看下方输出日志';
+      } else {
+        error = `采集失败：Python 退出码 ${code}`;
+      }
+      return finish({ ok: false, exitCode: code, error, output });
     });
   });
 }

@@ -143,7 +143,7 @@ try {
   await waitFor('采集结果出现', async () => await evalJs("!!document.querySelector('#collectResult .banner')"), 30000);
   check('采集操作给出明确结果', (await evalJs("!!document.querySelector('#collectResult .banner')")) === true);
   if (await evalJs("!!document.querySelector('#collectResult .banner-err')")) {
-    check('采集失败时展示友好错误', (await evalJs("document.querySelector('#collectResult').innerText.includes('工作台')")) === true);
+    check('采集失败时展示友好错误', (await evalJs("(document.querySelector('#collectResult').innerText.includes('工作台') || document.querySelector('#collectResult').innerText.includes('登录'))")) === true);
   }
   check('采集按钮恢复可用', (await evalJs("!document.querySelector('#btnCollect').disabled")) === true);
   // 采集若成功会用真实数据覆盖缓存；重新导入示例，保证后续预演断言与示例一致
@@ -166,16 +166,17 @@ try {
   check('预演结果显示 212 行', dryText.includes('212'), dryText.slice(0, 80));
   check('预演结果包含 6 张表', dryText.includes('fact_settlement_overview') && dryText.includes('fact_cash_income_daily'));
 
-  // 5) 测试连接（本机无库 → 友好失败）
+  // 5) 测试连接（已配置可连通→成功；未配置/连不上→友好失败，两种都接受）
   await evalJs("document.querySelector('#btnDbTest').click()");
-  await waitFor('连接失败提示出现', async () => await evalJs("!!document.querySelector('#ingestResult .banner-err')"), 20000);
-  check('数据库连接失败提示友好', (await evalJs("document.querySelector('#ingestResult').innerText.includes('连接')")) === true);
+  await waitFor('连接测试结果出现', async () => await evalJs("!!document.querySelector('#ingestResult .banner')"), 20000);
+  check('数据库连接测试给出明确结果', (await evalJs("!!document.querySelector('#ingestResult .banner')")) === true);
 
   // 6) 设置页：引擎切换自动改端口、mTLS 显隐、保存
   await evalJs("document.querySelector('.nav-item[data-route=\"settings\"]').click()");
   await waitFor('设置页显示', async () => await evalJs("!document.querySelector('#page-settings').classList.contains('hidden')"));
   await waitFor('设置表单已填充', async () => await evalJs("document.querySelector('#dbHost').value === '127.0.0.1'"));
   check('设置页端口默认 5432', (await evalJs("document.querySelector('#dbPort').value")) === '5432');
+  const origSsl = await evalJs("document.querySelector('#dbSslEnabled').checked");
   await evalJs("(() => { const s = document.querySelector('#dbEngine'); s.value = 'clickhouse'; s.dispatchEvent(new Event('change', { bubbles: true })); })()");
   check('切到 ClickHouse 端口自动变 8123', (await evalJs("document.querySelector('#dbPort').value")) === '8123');
   await evalJs("(() => { const s = document.querySelector('#dbEngine'); s.value = 'postgresql'; s.dispatchEvent(new Event('change', { bubbles: true })); })()");
@@ -184,6 +185,10 @@ try {
   check('勾选 mTLS 后显示证书路径字段', (await evalJs("!document.querySelector('#sslFields').classList.contains('hidden')")) === true);
   await evalJs("(() => { const c = document.querySelector('#dbSslEnabled'); c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); })()");
   check('取消 mTLS 后隐藏证书字段', (await evalJs("document.querySelector('#sslFields').classList.contains('hidden')")) === true);
+  // 恢复原 mTLS 开关状态再保存（避免把用户真实的 mTLS 配置改成关闭）
+  if (origSsl) {
+    await evalJs("(() => { const c = document.querySelector('#dbSslEnabled'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); })()");
+  }
   await evalJs("document.querySelector('#btnSaveSettings').click()");
   await waitFor('保存成功 toast', async () => await evalJs("document.querySelector('#toasts').innerText.includes('设置已保存')"), 10000);
   check('保存设置成功提示', true);

@@ -53,6 +53,7 @@ async function restoreUserData() {
   try {
     if (originalCache === null) fs.rmSync(cacheFile, { force: true });
     else fs.writeFileSync(cacheFile, originalCache, 'utf8');
+    fs.rmSync(cacheFile + '.last_failure.json', { force: true });
   } catch (e) { console.log('  ! 恢复缓存失败：' + e.message); }
   try {
     if (runsFile) {
@@ -143,17 +144,29 @@ async function restoreUserData() {
   check('真实数据预演 totalRows=212', dry.json && dry.json.ok === true && dry.json.totalRows === 212);
 }
 
-// 8. 数据库连接测试（本机无数据库时应返回友好错误）
+// 8. 数据库连接测试：已配置→返回结构化结果（成功或明确失败）；未配置→应友好失败
 {
+  const st = (await get('/api/status')).json;
   const { json } = await post('/api/db/test', {});
-  check('POST /api/db/test 友好失败', json && json.ok === false && typeof json.error === 'string' && json.error.length > 0, JSON.stringify(json));
-  if (json && json.error) console.log('    错误信息示例：', json.error.slice(0, 110));
+  if (st && st.dbConfigured) {
+    check('POST /api/db/test 返回结构化结果', json && (json.ok === true || (typeof json.error === 'string' && json.error.length > 0)), JSON.stringify(json));
+    if (json && json.ok) console.log('    数据库连接成功：', json.version || json.message);
+    else if (json && json.error) console.log('    连接失败信息：', json.error.slice(0, 110));
+  } else {
+    check('POST /api/db/test 友好失败', json && json.ok === false && typeof json.error === 'string' && json.error.length > 0, JSON.stringify(json));
+    if (json && json.error) console.log('    错误信息示例：', json.error.slice(0, 110));
+  }
 }
 
-// 9. 入库失败路径（连不上库时 ok=false 且不崩溃）
+// 9. 入库失败路径：仅在未配置数据库时验证；已配置时跳过（避免把示例数据写进真实库）
 {
-  const { status, json } = await post('/api/ingest', { dryRun: false });
-  check('POST /api/ingest 失败路径', status === 200 && json && json.ok === false && typeof json.error === 'string', JSON.stringify(json));
+  const st = (await get('/api/status')).json;
+  if (st && st.dbConfigured) {
+    console.log('  - 数据库已配置：跳过「入库失败路径」测试（避免把示例数据写入真实库）');
+  } else {
+    const { status, json } = await post('/api/ingest', { dryRun: false });
+    check('POST /api/ingest 失败路径', status === 200 && json && json.ok === false && typeof json.error === 'string', JSON.stringify(json));
+  }
 }
 
 // 10. 采集：未配置工作台应友好失败；已配置时返回结构化结果（成功或明确失败原因均可）

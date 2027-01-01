@@ -130,6 +130,7 @@ python db\ingest_example.py D:\git\data\revenue_cache.json
 - MySQL/TiDB：`ON DUPLICATE KEY UPDATE`。
 - 逐歌表（`fact_song_revenue_daily` / `fact_song_traffic_daily`）暂由后台导出的逐歌 CSV/JSON 或后续逐歌接口导入；先 `upsert dim_song` 再写事实表。
 - 采集日志写入 `ops_ingest_run`（source_api / status / rows_written / duration_ms），供失败重试与看护。
+- **维度自动登记**：控制台入库时会自动向 `dim_account` 登记一条账号记录（`account_id` 取自设置，`platform_account_id` 取缓存中的 `uid`，无 uid 时用 `account-<id>`），不需要手动先插维度行；用 `db/ingest_example.py` 手工跑时请先自行 `INSERT INTO dim_account`（外键依赖）。
 
 ---
 

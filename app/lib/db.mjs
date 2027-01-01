@@ -244,6 +244,9 @@ export function friendlyError(err) {
   if (code === '42P01' || /relation .* does not exist|Table .*(doesn't|does not) exist|UNKNOWN_TABLE/i.test(msg)) {
     return `数据表不存在：请先执行对应的建表脚本 db/<引擎>/001_init.sql。原始信息：${msg}`;
   }
+  if (code === '23503' || /violates foreign key constraint|foreign key constraint fails/i.test(msg)) {
+    return `外键约束失败：相关维度记录不存在（正常会自动登记 dim_account；若仍失败，可能是 account_id 与已有账号记录冲突，请换一个 account_id 或检查 dim_account 表）。原始信息：${msg}`;
+  }
   if (/self[- ]signed certificate|unable to verify|certificate|SSL|TLS/i.test(msg)) {
     return `证书/SSL 校验失败（mTLS）：请确认 ca.crt 正确、服务端证书域名与主机匹配，或暂时取消「校验证书」。原始信息：${msg}`;
   }
@@ -307,10 +310,32 @@ async function withPg(config, fn) {
   }
 }
 
-async function ingestPg(config, dataset, opsRow) {
+function accountMeta(accountInfo) {
+  const uid = String((accountInfo && accountInfo.uid) || '').trim();
+  const accountId = Number(accountInfo && accountInfo.accountId) || 1;
+  return {
+    accountId,
+    platformAccountId: uid || `account-${accountId}`,
+    nickname: uid ? `账号 ${uid.slice(0, 8)}` : `账号 ${accountId}`,
+  };
+}
+
+async function ingestPg(config, dataset, opsRow, accountInfo) {
+  const meta = accountMeta(accountInfo);
   await withPg(config, async (client) => {
     await client.query('BEGIN');
     try {
+      // 自动登记 dim_account（外键需要）；已存在则跳过并校准序列
+      await client.query(
+        `INSERT INTO dim_account (account_id, platform, platform_account_id, nickname)
+         VALUES ($1, 'qishui', $2, $3) ON CONFLICT DO NOTHING`,
+        [meta.accountId, meta.platformAccountId, meta.nickname],
+      );
+      await client.query(
+        `SELECT setval(pg_get_serial_sequence('dim_account', 'account_id'),
+                       GREATEST(COALESCE((SELECT MAX(account_id) FROM dim_account), 1), $1))`,
+        [meta.accountId],
+      );
       for (const spec of TABLE_SPECS) {
         const rows = dataset[spec.name] || [];
         if (!rows.length) continue;
@@ -370,11 +395,26 @@ function mysqlInsertSql(spec, starrocks) {
   return `INSERT INTO ${spec.name} (${spec.cols.join(', ')}) VALUES (${qs}) ON DUPLICATE KEY UPDATE ${updates.join(', ')}`;
 }
 
-async function ingestMysqlFamily(config, dataset, opsRow) {
+async function ingestMysqlFamily(config, dataset, opsRow, accountInfo) {
   const starrocks = config.db.engine === 'starrocks';
+  const meta = accountMeta(accountInfo);
   await withMysql(config, async (conn) => {
     if (!starrocks) await conn.beginTransaction();
     try {
+      // 自动登记 dim_account
+      if (starrocks) {
+        const nowStr = localDateTime();
+        await conn.query(
+          `INSERT INTO dim_account (account_id, platform, platform_account_id, nickname, is_active, created_at, updated_at)
+           VALUES (?, 'qishui', ?, ?, 1, ?, ?)`,
+          [meta.accountId, meta.platformAccountId, meta.nickname, nowStr, nowStr],
+        );
+      } else {
+        await conn.query(
+          `INSERT IGNORE INTO dim_account (account_id, platform, platform_account_id, nickname) VALUES (?, 'qishui', ?, ?)`,
+          [meta.accountId, meta.platformAccountId, meta.nickname],
+        );
+      }
       for (const spec of TABLE_SPECS) {
         const rows = dataset[spec.name] || [];
         if (!rows.length) continue;
@@ -480,7 +520,20 @@ function chRow(spec, row) {
   return out;
 }
 
-async function ingestClickhouse(config, dataset, opsRow) {
+async function ingestClickhouse(config, dataset, opsRow, accountInfo) {
+  const meta = accountMeta(accountInfo);
+  // 维度表也登记一份（无外键约束，便于关联查询）
+  const accountRow = {
+    account_id: meta.accountId,
+    platform: 'qishui',
+    platform_account_id: meta.platformAccountId,
+    nickname: meta.nickname,
+    is_active: 1,
+  };
+  const accRes = await chRequest(config, 'INSERT INTO dim_account FORMAT JSONEachRow', JSON.stringify(accountRow) + '\n');
+  if (accRes.status < 200 || accRes.status >= 300) {
+    throw new Error(`ClickHouse 写入 dim_account 失败（HTTP ${accRes.status}）：${String(accRes.body).slice(0, 300)}`);
+  }
   for (const spec of TABLE_SPECS) {
     const rows = dataset[spec.name] || [];
     if (!rows.length) continue;
@@ -542,6 +595,10 @@ export async function ingest(config, data, opts = {}) {
   const engine = config.db.engine || 'postgresql';
   if (!ENGINES[engine]) throw new Error('不支持的数据库引擎: ' + engine);
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('缓存数据为空或格式不正确');
+  if (data.ok === false) {
+    const errs = Array.isArray(data.errors) ? data.errors.join('、') : '';
+    throw new Error(`缓存数据来自失败的采集（ok=false${errs ? '：' + errs : ''}），已拒绝入库；请先重新采集成功`);
+  }
   if (!config.db.host && !opts.dryRun) throw new Error('未配置数据库地址，请先到「设置」填写数据库连接信息');
 
   const accountId = Number(config.accountId) || 1;
@@ -577,9 +634,10 @@ export async function ingest(config, data, opts = {}) {
     duration_ms: Math.max(1, Date.now() - startedMs),
   };
 
-  if (engine === 'postgresql') await ingestPg(config, dataset, opsRow);
-  else if (engine === 'clickhouse') await ingestClickhouse(config, dataset, opsRow);
-  else await ingestMysqlFamily(config, dataset, opsRow);
+  const accountInfo = { accountId, uid: String(data.uid || '').trim() };
+  if (engine === 'postgresql') await ingestPg(config, dataset, opsRow, accountInfo);
+  else if (engine === 'clickhouse') await ingestClickhouse(config, dataset, opsRow, accountInfo);
+  else await ingestMysqlFamily(config, dataset, opsRow, accountInfo);
 
   const durationMs = Date.now() - startedMs;
   return {

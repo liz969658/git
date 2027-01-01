@@ -48,6 +48,39 @@ def _point_amount(pt):
     return None
 
 
+def _login_failure_reason(data):
+    """识别「登录失效但仍返回 ok=true」的情形（接口原始 errMsg: user but not login）。
+
+    合法账号即使收益为 0，settlement 金额也是 0.0 而不是 None；若 settlement 全 null、
+    月度全部 ok=False、home 也全空，且原始报错含 login / 登录 字样，则按失败处理。
+    """
+    if not isinstance(data, dict):
+        return None
+    s = data.get("settlement") or {}
+    raw = s.get("raw") if isinstance(s, dict) else None
+    msg = ""
+    code = None
+    if isinstance(raw, dict):
+        msg = str(raw.get("errMsg") or raw.get("message") or "")
+        code = raw.get("statusCode")
+    months = ((data.get("cash_income") or {}).get("months") or [])
+    has_month = any(isinstance(m, dict) and m.get("ok") for m in months)
+    has_settle = isinstance(s, dict) and any(
+        s.get(k) is not None for k in
+        ("cumulative_income", "withdrawable", "withdrawn", "last_period_income"))
+    home = data.get("home") or {}
+    has_home = isinstance(home, dict) and any(
+        home.get(k) not in (None, "") for k in ("cash_income", "full_song_count", "luna_popularity"))
+    if has_settle or has_month or has_home:
+        return None
+    low = msg.lower()
+    if "login" in low or "登录" in msg or code in (30000, 401, 40100):
+        return msg or "user not login"
+    if "login" in json.dumps(raw or {}, ensure_ascii=False).lower():
+        return "user not login"
+    return "接口未返回有效数据（可能是登录态失效）"
+
+
 def enrich_cash_income(data):
     """回填 signing_bonus_trend 并重算 signing_bonus_sum（真实 API 下修复插件口径）。"""
     try:
@@ -128,6 +161,14 @@ def main(argv=None):
     if not isinstance(data, dict):
         data = {"ok": False, "errors": ["run_task() returned non-dict"]}
 
+    # 插件在登录失效时可能仍返回 ok=true 且数值全 null —— 这里纠正为失败
+    if data.get("ok"):
+        reason = _login_failure_reason(data)
+        if reason:
+            data["ok"] = False
+            data["errors"] = list(data.get("errors") or []) + ["login: " + reason]
+            print("login-check: 登录态可能已失效（%s），已按失败处理" % reason)
+
     if data.get("ok"):
         try:
             data = enrich_cash_income(data)
@@ -138,14 +179,31 @@ def main(argv=None):
     parent = os.path.dirname(out)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
 
     ok = bool(data.get("ok"))
     errs = data.get("errors") or []
+    fail_path = out + ".last_failure.json"
+    if ok:
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        try:
+            if os.path.exists(fail_path):
+                os.remove(fail_path)
+        except Exception:
+            pass
+        saved_to = out
+    else:
+        # 采集失败时不覆盖上一次成功的缓存；失败详情写到 *.last_failure.json 供控制台解析
+        try:
+            with open(fail_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+        saved_to = fail_path
+
     print("collected_at:", data.get("collected_at"))
     print("ok:", ok, "| errors:", ", ".join(map(str, errs)) if errs else "(none)")
-    print("saved:", out)
+    print("saved:", saved_to, "(采集成功)" if ok else "(采集失败，保留原缓存)")
     return 0 if ok else 1
 
 

@@ -84,9 +84,27 @@ powershell -ExecutionPolicy Bypass -File D:\git\app\scripts\open_login.ps1
 - mTLS：在「设置 → 数据库」勾选启用后，证书默认取 `certs/ca.crt`、`certs/client.crt`、`certs/client.key`（就是前面签好的那套）；可改路径、可关闭「校验证书」做本地调试
 
 > 逐歌明细表（`fact_song_revenue_daily` / `fact_song_traffic_daily`）仍需按 `db/USAGE.md` 由导出的逐歌文件导入，控制台目前覆盖 5 个后台接口的聚合数据。
+>
+> 入库时会自动登记 `dim_account`（`account_id` 取自设置，`platform_account_id` 取缓存中的 `uid`），无需手动插入维度行。
+
+### 本机已装配的本地 PostgreSQL（v1.0 现状）
+
+本机已装好便携版 PostgreSQL 17.6（`D:\qishui-pg`），并按 `db/postgresql/001_init.sql` 建好 15 张表；已启用 **mTLS**（服务端证书 `certs/service.crt`，要求客户端证书 `certs/client.crt` + 密码登录），控制台数据库设置已自动填好：
+
+| 项 | 值 |
+|---|---|
+| 引擎 / 地址 | PostgreSQL · `127.0.0.1:5432` |
+| 数据库 / 用户 | `qishui_pool` / `pool` |
+| mTLS | 开启（`certs/ca.crt`、`certs/client.crt`、`certs/client.key`，校验证书） |
+
+- **启动 / 停止 / 状态**：`powershell -ExecutionPolicy Bypass -File app\scripts\local_pg.ps1 -Action start|stop|status`（也可双击 `D:\qishui-pg\start-db.cmd` / `stop-db.cmd`）
+- **连接信息（含密码）**：本机 `D:\qishui-pg\pg-credentials.txt`，勿外传
+- **重启电脑后 PostgreSQL 不会自动启动**，需要先执行 start 命令；控制台若提示连接被拒，多半就是数据库没启动
+- 想换 MySQL / TiDB / StarRocks / ClickHouse：在「设置 → 数据库」改引擎、地址和账号即可（记得先执行对应 DDL）
 
 ## 收藏 / 后台常驻运行
 
+- 登录态会过期（平台会话失效后接口返回 `user but not login`，浏览器页面也会跳回登录页）：此时控制台会明确提示「登录态已失效」，**不会覆盖上一次成功的缓存**；重新运行 `app\scripts\open_login.ps1` 扫码登录即可。
 - 采集需要本机「汽水音乐发布工作台」已安装、已登录你的音乐人账号、浏览器会话可用：
   设置里填写「工作台源码目录」与 Python 命令（可用工作台自带 python），工具会以该目录为 cwd、`PYTHONPATH=core;plugins/revenue` 运行桥接脚本（等价于 `python -m revenue --task`，只是额外把结果导出成 JSON）。
 - 应用内**定时任务**：设置里启用并选时间，到点自动「采集 → 入库」（应用需保持运行；状态存 `data/scheduler-state.json`，同一天只跑一次）。
@@ -131,6 +149,9 @@ npm run test:ui          # 真实浏览器交互测试（无头 Edge/Chrome + CD
 |---|---|
 | `采集失败：无法启动 Python 命令` | 设置里把 Python 换成可用的解释器路径（例如工作台自带的 python.exe） |
 | `采集失败：请确认工作台已登录…` | 先手动打开工作台登录音乐人账号、确保浏览器会话正常，再点采集；看输出日志里的具体报错 |
+| `采集失败：登录态已失效（user but not login）` | 平台会话过期。运行 `powershell -ExecutionPolicy Bypass -File app\scripts\open_login.ps1` 在弹出的 Edge 窗口重新扫码登录，然后重试采集 |
+| 控制台提示「数据库连接失败（ECONNREFUSED）」 | 本地 PostgreSQL 没启动：运行 `powershell -ExecutionPolicy Bypass -File app\scripts\local_pg.ps1 -Action start` |
+| 入库提示「外键约束失败」 | 正常会自动登记 `dim_account`；若仍失败，多半是 `account_id` 与已有账号记录冲突，可换一个 `account_id` 或检查 `dim_account` 表 |
 | `数据表不存在` | 先执行对应 `db/<引擎>/001_init.sql` 建表 |
 | `缺少数据库驱动依赖` | 在 `app` 目录执行 `npm install` |
 | 端口被占用 | `node server.mjs --port 8790 --open` |
