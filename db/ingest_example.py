@@ -23,6 +23,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import sys
 
 import psycopg2
@@ -33,11 +34,54 @@ DSN = os.environ.get("POOL_PG_DSN", "")
 
 
 def _d(iso):
-    """'2026-12-31' / '2026-12-31 00:00:00' -> 'YYYY-MM-DD'；空值返回 None。"""
-    if not iso:
+    """'2026-12-31' / '2026-12-31 00:00:00' / '2026-11' / '202611' / 10 或 13 位时间戳 -> 'YYYY-MM-DD'；空或无法识别返回 None。"""
+    if iso in (None, ""):
         return None
     s = str(iso).strip()
-    return s[:10] if len(s) >= 10 else s
+    if re.fullmatch(r"\d{10}", s):
+        try:
+            return dt.datetime.fromtimestamp(int(s)).strftime("%Y-%m-%d")
+        except Exception:
+            return None
+    if re.fullmatch(r"\d{13}", s):
+        try:
+            return dt.datetime.fromtimestamp(int(s) / 1000.0).strftime("%Y-%m-%d")
+        except Exception:
+            return None
+    m = re.match(r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", s)
+    if m:
+        return "%s-%02d-%02d" % (m.group(1), int(m.group(2)), int(m.group(3)))
+    m = re.match(r"^(\d{4})[-/.](\d{1,2})$", s)
+    if m:
+        return "%s-%02d-01" % (m.group(1), int(m.group(2)))
+    m = re.match(r"^(\d{4})(\d{2})(\d{2})$", s)
+    if m:
+        return "%s-%s-%s" % (m.group(1), m.group(2), m.group(3))
+    m = re.match(r"^(\d{4})(\d{2})$", s)
+    if m:
+        return "%s-%s-01" % (m.group(1), m.group(2))
+    return None
+
+
+def _trend_points(trend):
+    """趋势真实形状：{Name, XAxis, YAxis, Points: [{XAxis, YAxis}]}；兼容旧数组 [{XAxis, YAxis}]。"""
+    if isinstance(trend, dict):
+        pts = trend.get("Points")
+        if pts is None:
+            pts = trend.get("points")
+        return pts if isinstance(pts, list) else []
+    if isinstance(trend, list):
+        return trend
+    return []
+
+
+def _point_xy(pt):
+    """从趋势点里取 (日期原值, 金额原值)，兼容大小写键名。"""
+    if not isinstance(pt, dict):
+        return None, None
+    x = pt.get("XAxis", pt.get("xAxis", pt.get("date")))
+    y = pt.get("YAxis", pt.get("yAxis", pt.get("value", pt.get("amount"))))
+    return x, y
 
 
 def ingest(data: dict) -> None:
@@ -74,6 +118,20 @@ def ingest(data: dict) -> None:
             for m in (data.get("cash_income") or {}).get("months", []):
                 if not m.get("ok", True):
                     continue
+                # 签约激励合计：若带趋势 Points 则按其求和为准（插件对对象型趋势汇总会得 0）
+                signing_sum = m.get("signing_bonus_sum")
+                spts = _trend_points(m.get("signing_bonus_trend"))
+                if spts:
+                    vals = []
+                    for p in spts:
+                        _x, y = _point_xy(p)
+                        if y is not None:
+                            try:
+                                vals.append(float(y))
+                            except (TypeError, ValueError):
+                                pass
+                    if vals:
+                        signing_sum = round(sum(vals), 2)
                 cur.execute(
                     """
                     INSERT INTO fact_cash_income_monthly
@@ -90,7 +148,7 @@ def ingest(data: dict) -> None:
                     """,
                     (
                         ACCOUNT_ID, m["month"],
-                        m.get("royalty_income"), m.get("signing_bonus_sum"),
+                        m.get("royalty_income"), signing_sum,
                         _d(m.get("earliest_date")), _d(m.get("latest_date")),
                         Json(m),
                     ),
@@ -99,8 +157,10 @@ def ingest(data: dict) -> None:
                     ("royalty", "royalty_trend"),
                     ("signing_bonus", "signing_bonus_trend"),
                 ):
-                    for pt in (m.get(trend_key) or []):
-                        if not isinstance(pt, dict) or not pt.get("XAxis"):
+                    for pt in _trend_points(m.get(trend_key)):
+                        x, y = _point_xy(pt)
+                        inc_date = _d(x)
+                        if not inc_date:
                             continue
                         cur.execute(
                             """
@@ -112,8 +172,8 @@ def ingest(data: dict) -> None:
                               amount = EXCLUDED.amount,
                               collected_at = now()
                             """,
-                            (ACCOUNT_ID, _d(pt["XAxis"]), income_type,
-                             m["month"], pt.get("YAxis") or 0),
+                            (ACCOUNT_ID, inc_date, income_type,
+                             m["month"], y or 0),
                         )
 
             # 3) 流量与互动快照

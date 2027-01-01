@@ -1,4 +1,6 @@
 // 生成合成示例数据 app/sample_cache.json（仅供界面演示，非真实收益数据）
+// 趋势字段按 qishui_core.api.cash_income_detail 的真实形状构造：
+//   { Name, XAxis, YAxis, Points: [{XAxis, YAxis}, ...] }
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,16 +37,26 @@ const months = MONTHS.map(([ym, royalty, signing]) => {
   const n = daysInMonth(ym);
   const weights = Array.from({ length: n }, (_, i) => 0.55 + 0.45 * Math.sin((i / n) * Math.PI));
   const daily = splitAmount(royalty, weights);
-  const royalty_trend = daily.map((v, i) => ({
-    XAxis: `${ym.slice(0, 4)}-${ym.slice(4, 6)}-${pad2(i + 1)}`,
-    YAxis: v,
-  }));
+  const royalty_trend = {
+    Name: '版税收益',
+    XAxis: '结算周期',
+    YAxis: '版税收益',
+    Points: daily.map((v, i) => ({
+      XAxis: `${ym.slice(0, 4)}-${ym.slice(4, 6)}-${pad2(i + 1)}`,
+      YAxis: v,
+    })),
+  };
   const bonusDays = [5, 15, 25].filter((d) => d <= n);
   const bonusVals = splitAmount(signing, bonusDays.map(() => 1));
-  const signing_bonus_trend = bonusDays.map((d, i) => ({
-    XAxis: `${ym.slice(0, 4)}-${ym.slice(4, 6)}-${pad2(d)}`,
-    YAxis: bonusVals[i],
-  }));
+  const signing_bonus_trend = {
+    Name: '签约激励',
+    XAxis: '结算周期',
+    YAxis: '签约激励',
+    Points: bonusDays.map((d, i) => ({
+      XAxis: `${ym.slice(0, 4)}-${ym.slice(4, 6)}-${pad2(d)}`,
+      YAxis: bonusVals[i],
+    })),
+  };
   return {
     month: ym,
     ok: true,
@@ -103,5 +115,6 @@ const sample = {
 };
 
 fs.writeFileSync(OUT, JSON.stringify(sample, null, 2), 'utf8');
+const dailyPoints = months.reduce((a, m) => a + m.royalty_trend.Points.length + m.signing_bonus_trend.Points.length, 0);
 console.log('sample written:', OUT);
-console.log('months:', months.length, '| totalRoyalty:', totalRoyalty, '| totalSigning:', totalSigning, '| daily points:', months.reduce((a, m) => a + m.royalty_trend.length + m.signing_bonus_trend.length, 0));
+console.log('months:', months.length, '| totalRoyalty:', totalRoyalty, '| totalSigning:', totalSigning, '| daily points:', dailyPoints);

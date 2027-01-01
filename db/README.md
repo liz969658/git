@@ -27,8 +27,8 @@
 | 后台接口（`ctx.api`） | 关键字段 | 落库表 | 粒度 |
 |---|---|---|---|
 | `settlement_overview` | 累计收益 / 可提现 / 已提现 / 上期收益 | `fact_settlement_overview` | 每日快照 |
-| `cash_income_detail(YYYYMM)` | `royalty_income`、`royalty_trend[{XAxis,YAxis}]` | `fact_cash_income_monthly` + `fact_cash_income_daily(income_type='royalty')` | 月度 + 日 |
-| `cash_income_detail(YYYYMM)` | `signing_bonus_trend[{XAxis,YAxis}]` | `fact_cash_income_daily(income_type='signing_bonus')` + monthly.`signing_bonus_sum` | 日 + 月度汇总 |
+| `cash_income_detail(YYYYMM)` | `royalty_income`、`royalty_trend`（对象 `{Name,XAxis,YAxis,Points:[{XAxis,YAxis}]}`） | `fact_cash_income_monthly` + `fact_cash_income_daily(income_type='royalty')` | 月度 + 日 |
+| `cash_income_detail(YYYYMM)` | `signing_bonus_trend`（同对象形状；采集桥接会回填并按 Points 重算合计） | `fact_cash_income_daily(income_type='signing_bonus')` + monthly.`signing_bonus_sum` | 日 + 月度汇总 |
 | `traffic_revenue` | 汽水收藏/评论、抖音涨粉、视频播放、视频使用 | `fact_traffic_snapshot` | 每日快照 |
 | `traffic_composition` | 冷启动 / 打歌视频曝光 / 总数 / 占比 | `fact_traffic_composition_snapshot` | 每日快照 |
 | `home_page_info` | 现金收入 / 汽水热度 / 抖音 VV / 版税 / 已上架数 | `fact_home_snapshot` | 每日快照 |
@@ -36,7 +36,7 @@
 | 后台/接口逐歌流量 | 逐歌热度、收藏、VV | `fact_song_traffic_daily` | 日 × 歌 |
 
 > 说明：`traffic_revenue` / `traffic_composition` / `home_page_info` 三个接口没有月份参数，是**采集时刻**账号级展示值，因此按 `snapshot_date = 采集日` 存快照。结算概览同理。
-> `royalty_trend` / `signing_bonus_trend` 的 `XAxis` 是日期字符串（解析为 `income_date`），`YAxis` 是金额；逐月采集时按月落 `fact_cash_income_daily`，重采集幂等。
+> `royalty_trend` / `signing_bonus_trend` 实际是对象 `{Name, XAxis, YAxis, Points: [{XAxis, YAxis}, ...]}`（Points 内 `XAxis` 为日期、`YAxis` 为金额；兼容旧数组形状）；逐月采集时按月展开落 `fact_cash_income_daily`，重采集幂等。
 
 ## 3. 分层与表清单
 

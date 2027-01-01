@@ -9,6 +9,7 @@
     "start": "node server.mjs --open",
     "start:noopen": "node server.mjs",
     "test": "node tests/smoke.mjs",
+    "test:unit": "node tests/unit.mjs",
     "test:advanced": "node tests/advanced.mjs",
     "test:ui": "node tests/ui-e2e.mjs"
   },

@@ -66,17 +66,64 @@ function localDateTime(d = new Date()) {
   return `${localDate(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3, '0')}`;
 }
 
-/** 把各种日期表示（YYYY-MM-DD / YYYY/M/D / 时间戳 / 带时间）统一成 YYYY-MM-DD。 */
+/** 把各种日期表示（YYYY-MM-DD / YYYY/M/D / YYYY-MM / YYYYMM(DD) / 秒或毫秒时间戳 / 带时间）统一成 YYYY-MM-DD；无法识别返回 null。 */
 function normDate(v) {
   if (v === null || v === undefined || v === '') return null;
   const s = String(v).trim();
-  if (/^\d{10,13}$/.test(s)) {
-    const n = Number(s);
-    return localDate(new Date(s.length <= 10 ? n * 1000 : n));
+  if (/^\d{10}$/.test(s)) {
+    const d = new Date(Number(s) * 1000);
+    return isNaN(d.getTime()) ? null : localDate(d);
   }
-  const m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (/^\d{13}$/.test(s)) {
+    const d = new Date(Number(s));
+    return isNaN(d.getTime()) ? null : localDate(d);
+  }
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
   if (m) return `${m[1]}-${pad2(Number(m[2]))}-${pad2(Number(m[3]))}`;
-  return s.slice(0, 10);
+  m = s.match(/^(\d{4})[-/.](\d{1,2})$/);
+  if (m) return `${m[1]}-${pad2(Number(m[2]))}-01`;
+  m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = s.match(/^(\d{4})(\d{2})$/);
+  if (m) return `${m[1]}-${m[2]}-01`;
+  return null;
+}
+
+// 趋势字段真实形状来自 qishui_core.api.cash_income_detail：
+//   royalty_trend / signing_bonus_trend = { Name, XAxis, YAxis, Points: [{XAxis, YAxis}, ...] }
+// 同时兼容旧/示例数据里的数组 [{XAxis, YAxis}]。
+function trendPoints(trend) {
+  if (!trend) return [];
+  if (Array.isArray(trend)) return trend;
+  if (typeof trend === 'object') {
+    if (Array.isArray(trend.Points)) return trend.Points;
+    if (Array.isArray(trend.points)) return trend.points;
+  }
+  return [];
+}
+function pointDate(pt) {
+  if (!pt || typeof pt !== 'object') return null;
+  const v = pt.XAxis !== undefined ? pt.XAxis : (pt.xAxis !== undefined ? pt.xAxis : (pt.date !== undefined ? pt.date : null));
+  return normDate(v);
+}
+function pointAmount(pt) {
+  if (!pt || typeof pt !== 'object') return null;
+  const v = pt.YAxis !== undefined ? pt.YAxis
+    : (pt.yAxis !== undefined ? pt.yAxis
+      : (pt.value !== undefined ? pt.value
+        : (pt.amount !== undefined ? pt.amount : null)));
+  return nb(v);
+}
+function trendTotal(trend) {
+  const pts = trendPoints(trend);
+  if (!pts.length) return null;
+  let sum = 0;
+  let seen = false;
+  for (const p of pts) {
+    const v = pointAmount(p);
+    if (v !== null) { sum += v; seen = true; }
+  }
+  return seen ? Math.round(sum * 100) / 100 : null;
 }
 
 // ------------------------------ 数据归一化 ------------------------------
@@ -101,27 +148,34 @@ export function buildDataset(data, accountId, today) {
   for (const m of months) {
     if (!m || typeof m !== 'object' || !m.month || m.ok === false) continue;
     const month = String(m.month);
+    let royalty = nb(m.royalty_income);
+    if (royalty === null) {
+      const rt = trendTotal(m.royalty_trend);
+      if (rt !== null) royalty = rt;
+    }
+    // 签约激励合计：插件对对象型 signing_bonus_trend 汇总会得 0，可用 Points 重算时以 Points 为准
+    let signing = nb(m.signing_bonus_sum);
+    const st = trendTotal(m.signing_bonus_trend);
+    if (st !== null) signing = st;
     monthRows.push({
       account_id: accountId,
       month,
-      royalty_income: nb(m.royalty_income),
-      signing_bonus_sum: nb(m.signing_bonus_sum),
+      royalty_income: royalty,
+      signing_bonus_sum: signing,
       earliest_date: normDate(m.earliest_date),
       latest_date: normDate(m.latest_date),
       raw_json: m,
     });
     for (const [incomeType, key] of [['royalty', 'royalty_trend'], ['signing_bonus', 'signing_bonus_trend']]) {
-      const trend = Array.isArray(m[key]) ? m[key] : [];
-      for (const pt of trend) {
-        if (!pt || typeof pt !== 'object') continue;
-        const date = normDate(pt.XAxis);
+      for (const pt of trendPoints(m[key])) {
+        const date = pointDate(pt);
         if (!date) continue;
         dayRows.push({
           account_id: accountId,
           income_date: date,
           income_type: incomeType,
           source_month: month,
-          amount: nb(pt.YAxis) ?? 0,
+          amount: pointAmount(pt) ?? 0,
         });
       }
     }

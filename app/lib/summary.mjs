@@ -16,6 +16,30 @@ function monthLabel(m) {
   return s;
 }
 
+// 趋势对象真实形状: { Name, XAxis, YAxis, Points: [{XAxis, YAxis}] }；同时兼容数组 [{XAxis, YAxis}]
+function trendPoints(trend) {
+  if (!trend) return [];
+  if (Array.isArray(trend)) return trend;
+  if (typeof trend === 'object') {
+    if (Array.isArray(trend.Points)) return trend.Points;
+    if (Array.isArray(trend.points)) return trend.points;
+  }
+  return [];
+}
+function trendTotal(trend) {
+  const pts = trendPoints(trend);
+  if (!pts.length) return null;
+  let sum = 0;
+  let seen = false;
+  for (const p of pts) {
+    if (!p || typeof p !== 'object') continue;
+    const raw = p.YAxis !== undefined ? p.YAxis : (p.yAxis !== undefined ? p.yAxis : (p.value !== undefined ? p.value : p.amount));
+    const v = num(raw);
+    if (v !== null) { sum += v; seen = true; }
+  }
+  return seen ? round2(sum) : null;
+}
+
 function emptySummary(sample = false) {
   return {
     empty: true,
@@ -52,8 +76,14 @@ export function buildSummary(data, opts = {}) {
   const months = rawMonths
     .filter((m) => m && typeof m === 'object' && m.month)
     .map((m) => {
-      const royalty = round2(num(m.royalty_income));
-      const signing = round2(num(m.signing_bonus_sum));
+      let royalty = round2(num(m.royalty_income));
+      if (royalty === null) {
+        const rt = trendTotal(m.royalty_trend);
+        if (rt !== null) royalty = rt;
+      }
+      let signing = round2(num(m.signing_bonus_sum));
+      const st = trendTotal(m.signing_bonus_trend);
+      if (st !== null) signing = st; // 以趋势 Points 为准
       const total = royalty === null && signing === null ? null : round2((royalty || 0) + (signing || 0));
       return { month: String(m.month), label: monthLabel(m.month), ok: m.ok !== false, royalty, signing, total };
     })

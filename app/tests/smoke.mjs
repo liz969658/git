@@ -1,7 +1,7 @@
 // 冒烟测试：先启动控制台服务（node server.mjs），再运行本脚本。
 //   node app/tests/smoke.mjs          （默认 http://127.0.0.1:8787）
 //   BASE=http://127.0.0.1:8790 node app/tests/smoke.mjs
-// 注意：会通过 /api/cache 写入 data/revenue_cache.json（合成示例数据，位于已 gitignore 的 data/）。
+// 注意：测试会临时把示例数据写入缓存，结束时会恢复测试前的缓存与运行日志（不会覆盖真实数据）。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +40,27 @@ async function post(p, body) {
 }
 
 console.log(`BASE = ${BASE}\n`);
+
+// 备份当前用户缓存与运行日志：测试结束时会恢复，避免测试数据覆盖真实收益数据
+const cfgRes = await get('/api/config');
+const cacheFile = cfgRes.json && cfgRes.json.config && cfgRes.json.config.cacheFile;
+const runsFile = cacheFile ? path.join(path.dirname(cacheFile), 'runs.jsonl') : null;
+let originalCache = null;
+let originalRuns = null;
+try { originalCache = fs.readFileSync(cacheFile, 'utf8'); } catch { originalCache = null; }
+try { originalRuns = fs.readFileSync(runsFile, 'utf8'); } catch { originalRuns = null; }
+async function restoreUserData() {
+  try {
+    if (originalCache === null) fs.rmSync(cacheFile, { force: true });
+    else fs.writeFileSync(cacheFile, originalCache, 'utf8');
+  } catch (e) { console.log('  ! 恢复缓存失败：' + e.message); }
+  try {
+    if (runsFile) {
+      if (originalRuns === null) fs.rmSync(runsFile, { force: true });
+      else fs.writeFileSync(runsFile, originalRuns, 'utf8');
+    }
+  } catch (e) { console.log('  ! 恢复日志失败：' + e.message); }
+}
 
 // 1. 静态资源
 {
@@ -135,10 +156,16 @@ console.log(`BASE = ${BASE}\n`);
   check('POST /api/ingest 失败路径', status === 200 && json && json.ok === false && typeof json.error === 'string', JSON.stringify(json));
 }
 
-// 10. 采集未配置时友好失败
+// 10. 采集：未配置工作台应友好失败；已配置时返回结构化结果（成功或明确失败原因均可）
 {
+  const st = (await get('/api/status')).json;
   const { json } = await post('/api/collect', {});
-  check('POST /api/collect 未配置工作台', json && json.ok === false && /工作台/.test(json.error || ''), JSON.stringify(json));
+  if (st && st.workbenchConfigured) {
+    check('POST /api/collect 已配置工作台 → 返回结构化结果', json && (json.ok === true || (typeof json.error === 'string' && json.error.length > 0)), JSON.stringify(json && json.error));
+    if (json && json.ok) console.log('    真实采集成功：', JSON.stringify(json.summary && json.summary.totals));
+  } else {
+    check('POST /api/collect 未配置工作台', json && json.ok === false && /工作台/.test(json.error || ''), JSON.stringify(json));
+  }
 }
 
 // 11. 运行日志
@@ -154,5 +181,6 @@ console.log(`BASE = ${BASE}\n`);
   check('未知接口 404', status === 404 && json && json.ok === false);
 }
 
+await restoreUserData();
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
 process.exit(fail ? 1 : 0);

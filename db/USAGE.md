@@ -103,13 +103,15 @@ finally:
 |---|---|---|
 | `settlement` | `cumulative_income` / `withdrawable` / `withdrawn` / `last_period_income` / `last_period_time` | `fact_settlement_overview`（`total_income` 对应 `cumulative_income`；`last_period_time` 留 `raw_json`） |
 | `cash_income.months[]` | `month`(`YYYYMM`)、`ok`、`royalty_income`、`signing_bonus_sum`、`earliest_date`、`latest_date` | `fact_cash_income_monthly` |
-| `cash_income.months[].royalty_trend` | `[{XAxis: 日期, YAxis: 金额}]` → `income_type='royalty'` | `fact_cash_income_daily` |
-| `cash_income.months[].signing_bonus_trend` | `[{XAxis: 日期, YAxis: 金额}]` → `income_type='signing_bonus'` | `fact_cash_income_daily` |
+| `cash_income.months[].royalty_trend` | 真实形状 `{Name, XAxis, YAxis, Points: [{XAxis: 日期, YAxis: 金额}]}`（兼容旧数组 `[{XAxis,YAxis}]`）→ `income_type='royalty'` | `fact_cash_income_daily` |
+| `cash_income.months[].signing_bonus_trend` | 同上对象形状 → `income_type='signing_bonus'`（控制台采集桥接会逐月回填此字段并按 Points 重算 `signing_bonus_sum`） | `fact_cash_income_daily` |
 | `traffic` | `luna_collections`、`luna_comments`、`douyin_new_followers`、`douyin_video_plays`、`douyin_video_uses` | `fact_traffic_snapshot` |
 | `composition` | `cold_start`、`promote_video`、`total`、`cold_start_pct`、`promote_pct` | `fact_traffic_composition_snapshot` |
 | `home` | `cash_income`、`royalty_income`、`luna_popularity`、`aweme_vv`、`full_song_count` | `fact_home_snapshot` |
 
 `ok=false` 或 `errors` 里的接口名 = 该接口本次失败，脚本会跳过对应表（不写脏数据）。
+
+> 实测补充（2026-12 真实接口）：`royalty_trend` / `signing_bonus_trend` 是 `{Name, XAxis, YAxis, Points:[...]}` 对象而非数组；`earliest_date` / `latest_date` / `last_period_time` 可能是秒级时间戳字符串；控制台的采集桥接（`app/scripts/dump_cache.py`）与入库层已按真实形状处理，Python 示例脚本同样已兼容。新账号无收益时 `settlement` 金额全 0、`traffic` 字段可能为 `null`、`composition` 为 0 且百分比为 `null`，均属正常。
 
 ---
 

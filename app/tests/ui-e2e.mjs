@@ -6,8 +6,11 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8787';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SAMPLE_FILE = path.resolve(__dirname, '..', 'sample_cache.json');
 const CDP_PORT = Number(process.env.CDP_PORT || 9333);
 const candidates = [
   process.env.BROWSER_PATH,
@@ -28,6 +31,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 if (!browserPath) {
   console.error('未找到 Edge/Chrome，可设置环境变量 BROWSER_PATH 指向浏览器可执行文件');
+  process.exit(2);
+}
+
+// 准备：备份用户真实缓存，并导入示例数据供看板/入库断言使用（结束时恢复）
+let cachePath = null;
+let originalCache = null;
+try {
+  const cfg = await (await fetch(BASE + '/api/config')).json();
+  cachePath = cfg && cfg.config && cfg.config.cacheFile;
+  if (cachePath) { try { originalCache = fs.readFileSync(cachePath, 'utf8'); } catch { originalCache = null; } }
+  const sampleRawInit = fs.readFileSync(SAMPLE_FILE, 'utf8');
+  const cr = await fetch(BASE + '/api/cache', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ raw: sampleRawInit }),
+  });
+  if (!cr.ok) throw new Error('导入示例缓存失败 HTTP ' + cr.status);
+} catch (e) {
+  console.error('准备示例数据失败：' + e.message + '（请确认控制台服务已启动）');
   process.exit(2);
 }
 
@@ -112,15 +134,27 @@ try {
   check('环形图 canvas 有尺寸', (await evalJs("(() => { const c = document.querySelector('#chartRevenueDonut'); return c.width > 50 && c.height > 50; })()")) === true);
   check('图例包含 版税/签约激励', (await evalJs("document.querySelector('#revenueLegend').innerText.includes('版税') && document.querySelector('#revenueLegend').innerText.includes('签约激励')")) === true);
 
-  // 3) 导航到「数据采集」并点击采集（未配置工作台 → 友好失败）
+  // 3) 导航到「数据采集」并点击采集（未配置工作台→友好失败；已登录→成功，两种结果都接受）
   await evalJs("document.querySelector('.nav-item[data-route=\"collect\"]').click()");
   await waitFor('采集页显示', async () => await evalJs("!document.querySelector('#page-collect').classList.contains('hidden')"));
   await waitFor('采集配置渲染', async () => await evalJs("document.querySelector('#collectConfig').innerText.includes('Python')"));
   check('采集配置显示工作台信息', (await evalJs("document.querySelector('#collectConfig').innerText.includes('输出文件')")) === true);
   await evalJs("document.querySelector('#btnCollect').click()");
-  await waitFor('采集错误横幅出现', async () => await evalJs("!!document.querySelector('#collectResult .banner-err')"), 15000);
-  check('未配置工作台时展示友好错误', (await evalJs("document.querySelector('#collectResult').innerText.includes('工作台')")) === true);
+  await waitFor('采集结果出现', async () => await evalJs("!!document.querySelector('#collectResult .banner')"), 30000);
+  check('采集操作给出明确结果', (await evalJs("!!document.querySelector('#collectResult .banner')")) === true);
+  if (await evalJs("!!document.querySelector('#collectResult .banner-err')")) {
+    check('采集失败时展示友好错误', (await evalJs("document.querySelector('#collectResult').innerText.includes('工作台')")) === true);
+  }
   check('采集按钮恢复可用', (await evalJs("!document.querySelector('#btnCollect').disabled")) === true);
+  // 采集若成功会用真实数据覆盖缓存；重新导入示例，保证后续预演断言与示例一致
+  if (await evalJs("!!document.querySelector('#collectResult .banner-ok')")) {
+    const sampleRawAgain = fs.readFileSync(SAMPLE_FILE, 'utf8');
+    await fetch(BASE + '/api/cache', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ raw: sampleRawAgain }),
+    });
+  }
 
   // 4) 导航到「数据入库」并点「预演」
   await evalJs("document.querySelector('.nav-item[data-route=\"ingest\"]').click()");
@@ -177,6 +211,13 @@ try {
   try { child.kill(); } catch { /* ignore */ }
   await sleep(300);
   try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
+  // 恢复用户真实缓存
+  try {
+    if (cachePath) {
+      if (originalCache === null) fs.rmSync(cachePath, { force: true });
+      else fs.writeFileSync(cachePath, originalCache, 'utf8');
+    }
+  } catch { /* ignore */ }
 }
 
 console.log(`\nUI 结果：${pass} 通过，${fail} 失败`);

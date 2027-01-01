@@ -116,6 +116,7 @@ powershell -ExecutionPolicy Bypass -File D:\git\app\scripts\open_login.ps1
 
 ```powershell
 cd D:\git\app
+npm run test:unit        # 单元测试：趋势形状解析（对象 Points / 数组）/ 摘要汇总 / 入库数据集（无需服务）
 npm test                 # 接口冒烟测试（静态页面 / 看板 / 配置 / 预演 / 导入 / 错误路径 / 日志）
 npm run test:advanced    # 采集容错 / mTLS 证书校验 / 定时任务触发（会临时改配置并自动恢复）
 npm run test:ui          # 真实浏览器交互测试（无头 Edge/Chrome + CDP，页面点击与状态校验）
