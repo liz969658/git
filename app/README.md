@@ -23,6 +23,48 @@ node server.mjs --open
 
 要求：Node.js 20+（当前机器 v24）。**不需要安装 Python**（除非要跑采集，采集依赖工作台自带的 Python 环境）。
 
+## 工作台源码目录怎么填（首次必看）
+
+控制台设置里的「**工作台源码目录**」要填的是「汽水音乐创作者工作台」的开源源码工作区根目录（不是汽水音乐客户端 `Soda Music` 的安装目录，也不是控制台自己的 `app` 目录）。目录里至少要有：
+
+```
+<工作台目录>\
+├─ core\qishui_core\__init__.py            ← 内核仓库 qishui-core
+├─ plugins\revenue\plugin.json             ← 收益插件 qishui-plugin-revenue
+├─ plugins\revenue\revenue\plugin.py
+├─ host\qishui_host\main.py                ←（可选）宿主 qishui-host，开 GUI 才需要
+└─ plugins\account\...                     ←（可选）账号与登录插件 qishui-plugin-account
+```
+
+对应填写：
+
+| 设置项 | 填什么 |
+|---|---|
+| 工作台源码目录 | 上面这个根目录，例如 `D:\qishui-workbench` |
+| Python 命令 | 装好 `requests` 与 `websocket-client` 的 `python.exe` 完整路径，例如 `D:\qishui-workbench\python\python.exe` |
+| PYTHONPATH | 保持默认 `core;plugins/revenue`（相对工作台目录） |
+
+源码来源（MIT 开源，逐个下载后用目录名放好即可）：
+
+- https://github.com/604665656/qishui-core → `core\`
+- https://github.com/604665656/qishui-plugin-revenue → `plugins\revenue\`
+- https://github.com/604665656/qishui-host → `host\`（可选）
+- https://github.com/604665656/qishui-plugin-account → `plugins\account\`（可选）
+
+**本机已装配好**：工作台在 `D:\qishui-workbench`，Python 3.12.10 在 `D:\qishui-workbench\python\python.exe`（已装 `requests`、`websocket-client`），控制台设置已填好。
+
+### 登录（采集的前提）
+
+采集走的是**你的真实音乐人账号登录态**：插件从本机带调试端口的浏览器里取 Cookie，不碰密码、不存密码。首次使用或登录过期时：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\git\app\scripts\open_login.ps1
+```
+
+它会用独立 profile 启动 Edge（CDP 端口 9222）并打开 `https://music.douyin.com/console` —— 在弹出的窗口里**扫码登录**，之后回到控制台点「开始采集」即可（会自动探测 9222 端口复用登录态；浏览器窗口保持打开即可）。
+
+手动等价命令：`msedge.exe --remote-debugging-port=9222 --user-data-dir="D:\qishui-workbench\browser\acct9222" https://music.douyin.com/console`
+
 ## 功能页面
 
 | 页面 | 做什么 |
