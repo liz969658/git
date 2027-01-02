@@ -114,15 +114,13 @@ node D:\git\app\server.mjs --host 0.0.0.0
 
 - 启动输出会打印**局域网地址**（形如 `http://192.168.x.x:8787/?token=…`）。远程访问必须在 URL 带 `?token=…`（首次访问会种 30 天 Cookie 并跳转到不含 token 的地址），或在请求头带 `X-Auth-Token`；无令牌的 API 请求返回 401，浏览器打开会显示令牌输入页。
 - 本机 `http://127.0.0.1:8787/` 仍免令牌（回环直连、无代理转发头时豁免）；公网隧道/局域网访问一律要求令牌。
-- **公网访问（临时地址，无需改路由器/装软件）**：用系统自带 SSH 建反向隧道：
-
-  ```powershell
-  ssh -T -o StrictHostKeyChecking=no -o UserKnownHostsFile=D:\qishui-tunnel\known_hosts -R 80:127.0.0.1:8787 nokey@localhost.run
-  # 输出 https://xxxx.app.lhr.life 即公网地址；访问时加 ?token=令牌
-  ```
-
-  备用：`ssh -T -R 80:127.0.0.1:8787 serveo.net`（浏览器首次打开可能多一个提示页，API 调用不受影响）。隧道地址随隧道重启轮换；本机已提供 `D:\qishui-tunnel\start-tunnel-lhr.cmd` / `start-tunnel-serveo.cmd` 双击启动，最新地址见 `D:\qishui-tunnel\说明.txt`。
-- 局域网访问若打不开：Windows 防火墙默认可能拦截入站 8787，需要管理员放行一次（`New-NetFirewallRule -DisplayName "qishui-console-8787" -Direction Inbound -LocalPort 8787 -Protocol TCP -Action Allow`）；否则请用公网隧道地址。
+- **局域网访问（同 Wi-Fi 首选，最稳最快）**：其他电脑/手机打开 `http://<本机局域网IP>:8787/?token=令牌`。本机 Windows 防火墙已放行 `node.exe` 入站（规则 `Node.js JavaScript Runtime`，Public 配置，实测局域网请求 ~85ms）。换 Wi-Fi 或换 IP 后地址跟着变（看服务启动输出里的「远程地址」）。若换机器后打不开，需要管理员放行一次入站 8787：`New-NetFirewallRule -DisplayName "qishui-console-8787" -Direction Inbound -LocalPort 8787 -Protocol TCP -Action Allow`。
+- **公网访问（临时，出门在外用）**：免费隧道都有时效/限流，适合临时共享，按推荐顺序：
+  1. **Cloudflare 快速隧道（cloudflared，地址较稳不限时）**：`D:\qishui-tunnel\cloudflared.exe tunnel --url http://127.0.0.1:8787 --no-autoupdate --protocol http2`（本机已内置 exe，也可双击 `D:\qishui-tunnel\start-tunnel-cloudflared.cmd`）；输出 `https://xxx.trycloudflare.com` 即公网地址，访问时加 `?token=令牌`。Cloudflare 可能对免费快速隧道限流（状态 429），稍后重试即可。
+  2. localhost.run：`ssh -T -o StrictHostKeyChecking=no -o UserKnownHostsFile=D:\qishui-tunnel\known_hosts -R 80:127.0.0.1:8787 nokey@localhost.run`（`start-tunnel-lhr.cmd`）—— 免费线路会限速、域名会轮换，实测被限到 60 秒/请求后不可用，仅作备用。
+  3. Serveo：`ssh -T -R 80:127.0.0.1:8787 serveo.net`（`start-tunnel-serveo.cmd`）—— 匿名隧道仅 10 分钟有效、浏览器首次打开还有提示页，仅应急。
+  - 想要长期稳定的公网地址：建议自备域名/VPS 用 cloudflared named tunnel 或 frp。
+  - 隧道换了地址后：把新地址（含 token）更新到浏览器插件弹窗「控制台地址」即可。
 - 安全：访问令牌等同控制台密码（可触发采集、入库、改配置），**不要把带 token 的链接发到公开场合**；泄露后修改 `data/app-config.json` 的 `remote.token` 并重启服务即可。
 
 ## 浏览器插件（一键登录 · 自动采集 · 打开看板）
@@ -192,5 +190,5 @@ npm run test:ui          # 真实浏览器交互测试（无头 Edge/Chrome + CD
 | 端口被占用 | `node server.mjs --port 8790 --open` |
 | 页面显示「示例数据」 | 点击横幅上的「退出示例」回到真实数据；示例数据是合成演示数字，不写入数据库（入库前请切回真实数据） |
 | 远程设备打不开控制台 | 确认用 `--host 0.0.0.0` 启动、URL 带 `?token=…`；局域网不通多半是 Windows 防火墙拦了入站 8787（需管理员放行或改用公网隧道）；公网隧道地址重启后会变 |
-| 公网地址变了 / 打不开 | 隧道重启后域名会轮换：查看控制台启动输出或 `D:\qishui-tunnel\说明.txt` 的最新地址，并粘贴到浏览器插件弹窗「控制台地址」保存 |
+| 公网地址变了 / 打不开 | 免费隧道会轮换/限流：优先用局域网地址；需要公网时用 `D:\qishui-tunnel\start-tunnel-cloudflared.cmd`（或 start-tunnel-lhr.cmd）重新建立，把新地址粘贴到浏览器插件弹窗「控制台地址」保存；最新地址可看控制台启动输出或 `D:\qishui-tunnel\说明.txt` |
 | 浏览器插件显示"不可达" | 检查控制台是否在运行；确认弹窗里的控制台地址是最新的（含 token）；隧道进程是否还开着 |

@@ -8,8 +8,9 @@
  *   5. 自动打开控制台看板（带 token 的地址，首次访问会种 Cookie 并跳转干净 URL）
  */
 const LOGIN_URL = 'https://music.douyin.com/console';
-// 默认控制台地址（含访问令牌）。隧道重启后地址会变：在插件弹窗里粘贴新地址保存即可。
-const DEFAULT_CONSOLE_URL = 'https://905f6e7f978fd2.app.lhr.life/?token=9982fa984e0f0692eea7399d';
+// 默认控制台地址（含访问令牌）：同 Wi-Fi 用局域网地址最快最稳。
+// 出门在外可用公网隧道地址：在插件弹窗里粘贴新地址保存即可（隧道重启后地址会变）。
+const DEFAULT_CONSOLE_URL = 'http://192.168.31.110:8787/?token=9982fa984e0f0692eea7399d';
 const MUSIC_HOST_RE = /(^|\.)music\.douyin\.com$/i;
 
 async function getConsoleUrl() {
