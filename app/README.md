@@ -102,6 +102,39 @@ powershell -ExecutionPolicy Bypass -File D:\git\app\scripts\open_login.ps1
 - **重启电脑后 PostgreSQL 不会自动启动**，需要先执行 start 命令；控制台若提示连接被拒，多半就是数据库没启动
 - 想换 MySQL / TiDB / StarRocks / ClickHouse：在「设置 → 数据库」改引擎、地址和账号即可（记得先执行对应 DDL）
 
+## 远程访问（局域网 / 公网）
+
+默认仅监听 `127.0.0.1`（本机免令牌）。要跨设备访问：
+
+```powershell
+# 开启远程访问（自动生成访问令牌并写入 data/app-config.json 的 remote.token）
+node D:\git\app\server.mjs --host 0.0.0.0
+# 也可自定义令牌：--host 0.0.0.0 --token 你的令牌
+```
+
+- 启动输出会打印**局域网地址**（形如 `http://192.168.x.x:8787/?token=…`）。远程访问必须在 URL 带 `?token=…`（首次访问会种 30 天 Cookie 并跳转到不含 token 的地址），或在请求头带 `X-Auth-Token`；无令牌的 API 请求返回 401，浏览器打开会显示令牌输入页。
+- 本机 `http://127.0.0.1:8787/` 仍免令牌（回环直连、无代理转发头时豁免）；公网隧道/局域网访问一律要求令牌。
+- **公网访问（临时地址，无需改路由器/装软件）**：用系统自带 SSH 建反向隧道：
+
+  ```powershell
+  ssh -T -o StrictHostKeyChecking=no -o UserKnownHostsFile=D:\qishui-tunnel\known_hosts -R 80:127.0.0.1:8787 nokey@localhost.run
+  # 输出 https://xxxx.app.lhr.life 即公网地址；访问时加 ?token=令牌
+  ```
+
+  备用：`ssh -T -R 80:127.0.0.1:8787 serveo.net`（浏览器首次打开可能多一个提示页，API 调用不受影响）。隧道地址随隧道重启轮换；本机已提供 `D:\qishui-tunnel\start-tunnel-lhr.cmd` / `start-tunnel-serveo.cmd` 双击启动，最新地址见 `D:\qishui-tunnel\说明.txt`。
+- 局域网访问若打不开：Windows 防火墙默认可能拦截入站 8787，需要管理员放行一次（`New-NetFirewallRule -DisplayName "qishui-console-8787" -Direction Inbound -LocalPort 8787 -Protocol TCP -Action Allow`）；否则请用公网隧道地址。
+- 安全：访问令牌等同控制台密码（可触发采集、入库、改配置），**不要把带 token 的链接发到公开场合**；泄露后修改 `data/app-config.json` 的 `remote.token` 并重启服务即可。
+
+## 浏览器插件（一键登录 · 自动采集 · 打开看板）
+
+`browser-extension/` 是 Edge/Chrome 扩展（Manifest V3），详见 [browser-extension/README.md](../browser-extension/README.md)：
+
+1. 打开 `edge://extensions` → 打开「开发人员模式」→「加载解压缩的扩展」→ 选择 `D:\git\browser-extension`
+2. 点插件图标 → 弹窗已预填当前公网控制台地址（含 token；隧道换地址后把新地址粘贴保存即可；也可填局域网地址）
+3. 点 **「一键登录并采集」** → 自动打开汽水音乐创作者后台 → 你扫码登录 → 插件自动读取 Cookie 同步到控制台（`POST /api/login/session`）→ 触发采集（`POST /api/collect`）→ 自动打开控制台看板显示数据
+
+登录可在你日常浏览器完成；采集时控制台会在「CDP 浏览器登录态」与「插件同步的 Cookie」之间择优使用（会真实调一次接口验证谁有效），两者都没有则提示重新登录。
+
 ## 收藏 / 后台常驻运行
 
 - 登录态会过期（平台会话失效后接口返回 `user but not login`，浏览器页面也会跳回登录页）：此时控制台会明确提示「登录态已失效」，**不会覆盖上一次成功的缓存**；重新运行 `app\scripts\open_login.ps1` 扫码登录即可。
@@ -124,7 +157,9 @@ powershell -ExecutionPolicy Bypass -File D:\git\app\scripts\open_login.ps1
 
 ## 安全说明
 
-- 服务只绑定 `127.0.0.1`，不对外网开放；无登录鉴权，请勿把端口转发到公网
+- 默认只监听 `127.0.0.1`（仅本机可访问）；使用 `--host 0.0.0.0` 开启远程时会强制要求访问令牌（自动生成并保存在 `data/app-config.json` 的 `remote.token`），本机回环直连免令牌
+- 访问令牌等同控制台密码：可触发采集/入库/改数据库配置/读收益数据。**不要公开分享带 `?token=` 的链接**；泄露后修改 `remote.token` 并重启服务
+- 公网隧道（localhost.run / serveo）是临时转发：关掉隧道进程或重启电脑后地址失效；对安全性要求更高时请用自建域名 + cloudflared named tunnel 等方案
 - 数据库密码保存在 `data/app-config.json` 明文（本地文件），`data/`、`certs/` 均已 `.gitignore`，不会进仓库
 - 收益数据缓存 `data/revenue_cache.json` 同样在 gitignore 内
 
@@ -156,3 +191,6 @@ npm run test:ui          # 真实浏览器交互测试（无头 Edge/Chrome + CD
 | `缺少数据库驱动依赖` | 在 `app` 目录执行 `npm install` |
 | 端口被占用 | `node server.mjs --port 8790 --open` |
 | 页面显示「示例数据」 | 点击横幅上的「退出示例」回到真实数据；示例数据是合成演示数字，不写入数据库（入库前请切回真实数据） |
+| 远程设备打不开控制台 | 确认用 `--host 0.0.0.0` 启动、URL 带 `?token=…`；局域网不通多半是 Windows 防火墙拦了入站 8787（需管理员放行或改用公网隧道）；公网隧道地址重启后会变 |
+| 公网地址变了 / 打不开 | 隧道重启后域名会轮换：查看控制台启动输出或 `D:\qishui-tunnel\说明.txt` 的最新地址，并粘贴到浏览器插件弹窗「控制台地址」保存 |
+| 浏览器插件显示"不可达" | 检查控制台是否在运行；确认弹窗里的控制台地址是最新的（含 token）；隧道进程是否还开着 |

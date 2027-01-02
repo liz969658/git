@@ -45,6 +45,8 @@ export function defaultConfig() {
       },
     },
     schedule: { enabled: false, time: '09:00' },
+    // 远程访问：host 非 127.0.0.1 时需配置 token（服务启动时若未设置会自动生成并写回）
+    remote: { host: '127.0.0.1', token: '' },
   };
 }
 
@@ -91,6 +93,9 @@ function sanitize(cfg) {
   c.workbench.python = String(c.workbench.python || 'python').trim() || 'python';
   c.workbench.pythonPath = String(c.workbench.pythonPath ?? 'core;plugins/revenue');
   c.cacheFile = String(c.cacheFile || '').trim() || path.join(DATA_DIR, 'revenue_cache.json');
+  c.remote = c.remote && typeof c.remote === 'object' ? c.remote : {};
+  c.remote.host = String(c.remote.host || '127.0.0.1').trim() || '127.0.0.1';
+  c.remote.token = String(c.remote.token || '').trim();
   return c;
 }
 

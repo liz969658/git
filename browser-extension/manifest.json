@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "汽水收益控制台 · 一键登录",
+  "short_name": "汽水助手",
+  "version": "1.0.0",
+  "description": "一键跳转汽水音乐创作者后台扫码登录，自动同步登录态到收益数据池控制台、触发采集并打开看板。",
+  "permissions": ["tabs", "storage", "cookies"],
+  "host_permissions": [
+    "https://music.douyin.com/*",
+    "https://*.douyin.com/*",
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "汽水收益控制台 · 一键登录",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

@@ -25,7 +25,7 @@
     'fact_traffic_composition_snapshot',
     'fact_home_snapshot',
   ];
-  var RUN_TYPES = { collect: '采集', ingest: '入库', auto: '定时', test: '测试' };
+  var RUN_TYPES = { collect: '采集', ingest: '入库', auto: '定时', test: '测试', login: '登录' };
   var FONT = '"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif';
 
   var state = {

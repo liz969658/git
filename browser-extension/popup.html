@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>汽水收益控制台 · 一键登录</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="head">
+      <div class="logo">汽</div>
+      <div>
+        <div class="name">汽水收益控制台</div>
+        <div class="sub">一键登录 · 自动采集 · 打开看板</div>
+      </div>
+      <span class="ver">v1.0.0</span>
+    </header>
+
+    <section class="card status">
+      <div class="srow"><span class="sk">登录状态</span><span id="loginState" class="sv"><span class="dot"></span>检测中…</span></div>
+      <div class="srow"><span class="sk">控制台</span><span id="consoleState" class="sv"><span class="dot"></span>检测中…</span></div>
+      <div id="pendingHint" class="hint hidden">已打开汽水音乐登录页。请在新标签页用<strong>抖音 App 扫码登录</strong>，登录成功后会自动同步登录态、采集并打开控制台。</div>
+    </section>
+
+    <button id="btnLogin" class="btn btn-primary" type="button">一键登录并采集</button>
+    <div class="btn-row">
+      <button id="btnConsole" class="btn btn-secondary" type="button">打开控制台</button>
+      <button id="btnRefresh" class="btn btn-ghost" type="button">刷新状态</button>
+    </div>
+
+    <div id="resultBox" class="result hidden"></div>
+
+    <section class="card cfg">
+      <label class="cfg-label" for="consoleUrl">控制台地址（含 ?token=…）</label>
+      <input id="consoleUrl" type="text" spellcheck="false" autocomplete="off" placeholder="https://…/?token=…">
+      <div class="cfg-actions">
+        <button id="btnSave" class="btn btn-sm btn-primary" type="button">保存地址</button>
+        <button id="btnReset" class="btn btn-sm btn-ghost" type="button">恢复默认</button>
+        <span id="saveMsg" class="save-msg"></span>
+      </div>
+      <p class="tip">公网隧道地址会在重启后变化：把控制台「最新地址」粘贴到这里保存即可。同一局域网也可填 <code>http://192.168.x.x:8787/?token=…</code>。</p>
+    </section>
+
+    <footer class="foot">登录在汽水音乐官方页面完成；插件只读取 Cookie 同步给你的本地控制台，不保存密码。</footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
