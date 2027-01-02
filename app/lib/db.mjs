@@ -315,6 +315,7 @@ function accountMeta(accountInfo) {
   const accountId = Number(accountInfo && accountInfo.accountId) || 1;
   return {
     accountId,
+    uid,
     platformAccountId: uid || `account-${accountId}`,
     nickname: uid ? `账号 ${uid.slice(0, 8)}` : `账号 ${accountId}`,
   };
@@ -331,6 +332,14 @@ async function ingestPg(config, dataset, opsRow, accountInfo) {
          VALUES ($1, 'qishui', $2, $3) ON CONFLICT DO NOTHING`,
         [meta.accountId, meta.platformAccountId, meta.nickname],
       );
+      if (meta.uid) {
+        // 首次登记时 uid 可能为空（占位 account-<id>）；拿到真实 uid 后回填
+        await client.query(
+          `UPDATE dim_account SET platform_account_id = $2, nickname = $3, updated_at = now()
+           WHERE account_id = $1 AND platform_account_id LIKE 'account-%'`,
+          [meta.accountId, meta.uid, meta.nickname],
+        ).catch(() => {});
+      }
       await client.query(
         `SELECT setval(pg_get_serial_sequence('dim_account', 'account_id'),
                        GREATEST(COALESCE((SELECT MAX(account_id) FROM dim_account), 1), $1))`,
@@ -414,6 +423,12 @@ async function ingestMysqlFamily(config, dataset, opsRow, accountInfo) {
           `INSERT IGNORE INTO dim_account (account_id, platform, platform_account_id, nickname) VALUES (?, 'qishui', ?, ?)`,
           [meta.accountId, meta.platformAccountId, meta.nickname],
         );
+        if (meta.uid) {
+          await conn.query(
+            `UPDATE dim_account SET platform_account_id = ?, nickname = ? WHERE account_id = ? AND platform_account_id LIKE 'account-%'`,
+            [meta.uid, meta.nickname, meta.accountId],
+          ).catch(() => {});
+        }
       }
       for (const spec of TABLE_SPECS) {
         const rows = dataset[spec.name] || [];

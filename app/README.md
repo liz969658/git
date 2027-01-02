@@ -149,7 +149,7 @@ npm run test:ui          # 真实浏览器交互测试（无头 Edge/Chrome + CD
 |---|---|
 | `采集失败：无法启动 Python 命令` | 设置里把 Python 换成可用的解释器路径（例如工作台自带的 python.exe） |
 | `采集失败：请确认工作台已登录…` | 先手动打开工作台登录音乐人账号、确保浏览器会话正常，再点采集；看输出日志里的具体报错 |
-| `采集失败：登录态已失效（user but not login）` | 平台会话过期。运行 `powershell -ExecutionPolicy Bypass -File app\scripts\open_login.ps1` 在弹出的 Edge 窗口重新扫码登录，然后重试采集 |
+| `采集失败：登录态已失效（user but not login）` | 平台会话过期。运行 `powershell -ExecutionPolicy Bypass -File app\scripts\open_login.ps1` 在弹出的 Edge 窗口重新扫码登录，然后重试采集（采集脚本每次会自动清掉旧 Cookie 缓存；若仍提示，可手动删除 `D:\qishui-workbench\_cookie_cache*.json` 后重试） |
 | 控制台提示「数据库连接失败（ECONNREFUSED）」 | 本地 PostgreSQL 没启动：运行 `powershell -ExecutionPolicy Bypass -File app\scripts\local_pg.ps1 -Action start` |
 | 入库提示「外键约束失败」 | 正常会自动登记 `dim_account`；若仍失败，多半是 `account_id` 与已有账号记录冲突，可换一个 `account_id` 或检查 `dim_account` 表 |
 | `数据表不存在` | 先执行对应 `db/<引擎>/001_init.sql` 建表 |

@@ -48,6 +48,43 @@ def _point_amount(pt):
     return None
 
 
+def clear_cookie_cache():
+    """清掉 API 层的 Cookie 缓存，强制下次从浏览器取最新登录态。
+
+    场景：登录过期后重新扫码，浏览器里的 Cookie 已更新，但 qishui_core.api 的
+    6 小时缓存文件还是旧的（会继续报 user but not login）。每次采集前清一次最稳妥。
+    """
+    try:
+        import glob
+        from qishui_core import paths as qpaths
+        for fp in glob.glob(os.path.join(qpaths.DATA_ROOT, "_cookie_cache*.json")):
+            try:
+                os.remove(fp)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def _fill_uid(data):
+    """插件上下文 uid 为空时，从浏览器实时 Cookie 里取 uid_tt 作为账号标识。"""
+    try:
+        if data.get("uid"):
+            return data
+        from qishui_core import auth as qauth
+        p = qauth.find_port()
+        if not p:
+            return data
+        ck = qauth.live_cookies(p)
+        uid = qauth.uid_from(ck)
+        if uid:
+            data["uid"] = uid
+            print("uid:", uid)
+    except Exception:
+        pass
+    return data
+
+
 def _login_failure_reason(data):
     """识别「登录失效但仍返回 ok=true」的情形（接口原始 errMsg: user but not login）。
 
@@ -146,6 +183,7 @@ def main(argv=None):
     from qishui_core import standalone as SA
     from revenue.plugin import RevenuePlugin
 
+    clear_cookie_cache()
     meta = SA.load_meta()
     ctx, host = SA.make_ctx("revenue", meta, with_scheduler=False)
     try:
@@ -170,6 +208,7 @@ def main(argv=None):
             print("login-check: 登录态可能已失效（%s），已按失败处理" % reason)
 
     if data.get("ok"):
+        data = _fill_uid(data)
         try:
             data = enrich_cash_income(data)
         except Exception as exc:  # noqa: BLE001
